@@ -325,7 +325,7 @@ kbd{background:#2b2856;border-radius:6px;padding:1px 8px;font-family:inherit;fon
   <ol>
     <li>三種裝置：<b>遊戲大螢幕</b>（投影給大家看）、<b>玩家手機</b>（每個孩子一支）、<b>治療師控制台</b>（治療師的平板或手機）。</li>
     <li>玩家用手機開啟遊戲、選頭像和暱稱後，手機就直接變成這個孩子的感應器。大螢幕的甲板上會出現他的頭像。</li>
-    <li>手機感應：按「啟動感應器」，把手機固定在孩子胸前口袋或臂套，按「開始校準」後請孩子站在中線，先往右跳一步，再往左跳回中線。之後孩子往左或往右跳，手機會判斷「左邊／中間／右邊」，大螢幕上的頭像會跟著移動。</li>
+    <li>手機感應：按「啟動感應器」，把手機固定在孩子胸前口袋或臂套，按「開始校準」後請孩子站在中線往右跳一步。之後孩子往左或往右跳，手機會判斷「左邊／中間／右邊」，大螢幕上的頭像會跟著移動。</li>
     <li>若手機或網頁環境不支援動作感應，可以直接點手機上的「左／中／右」，或由治療師在控制台按按鈕。</li>
     <li>治療師在控制台按下關卡，大螢幕開始播放，甲板上會出現每位玩家的頭像，並跟著他的位置左右移動。補給品落地時，正確的那一邊亮綠燈、錯誤的那一邊亮紅燈；系統依每位玩家當下的位置分別記分，答對加 10 分。</li>
     <li>預設每回合結束後，沒有使用動作感應的手機會自動回到「中間」；使用動作感應的手機以孩子實際移動為準。</li>
@@ -570,56 +570,21 @@ function pushPresence(){const z={nick:null,av:null,sc:null,sp:null,sens:null,lv:
  NET.presence({role:'p',nick:ME.nick,av:ME.av,sc:SCORE,sp:SN.state,sens:SN.on&&SN.d&&SN.live?1:0,lv:PH.lv,prog:PH.lv&&PH.total?[PH.n,PH.total]:null,rec:packRec()})}
 
 /* ---------- 玩家手機（＝感應器） ---------- */
-const SN={state:'center',d:null,vCal:.6,aCal:4,sens:5,on:false,live:false,wl:null,noEvT:null,calT:null,err:'',g:null,gu:[0,1,0],hs:0,mode:'idle',w:null,cool:0,cal:0,calR:null,last:''};
-try{const o=JSON.parse(localStorage.getItem('ark-sensor2')||'null');if(o){if(Array.isArray(o.d)&&o.d.length===3)SN.d=o.d;if(o.vCal>0)SN.vCal=+o.vCal;if(o.aCal>0)SN.aCal=+o.aCal;if(o.sens)SN.sens=+o.sens||5}}catch(e){}
-const nrm=v=>Math.hypot(v[0],v[1],v[2]),dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],
- scl=(a,k)=>[a[0]*k,a[1]*k,a[2]*k],unit=a=>{const n=nrm(a)||1;return scl(a,1/n)},cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],
- flat=(v,gu)=>sub(v,scl(gu,dot(v,gu)));
-function snSave(){try{localStorage.setItem('ark-sensor2',JSON.stringify({d:SN.d,vCal:SN.vCal,aCal:SN.aCal,sens:SN.sens}))}catch(e){}}
-// 判斷門檻：以校準時孩子實際跳的速度為基準，再依靈敏度調整
-const sensF=()=>.72-(SN.sens-1)*.08,vThr=()=>Math.max(.12,Math.min(1.2,SN.vCal*sensF())),aThr=()=>Math.max(.8,Math.min(6,SN.aCal*(sensF()+.12)));
-const START=1.1,QUIET=.85;
-/* 判斷方法：
-   1. 用手機系統算好的重力方向，把上下的跳動（落地衝擊）完全扣掉，只留水平移動。
-   2. 偵測到一次移動後，把這段時間的加速度累加成「速度」，用速度最大時的方向判斷左右（比看單一瞬間的加速度穩定很多）。
-   3. 如果移動主要是前後方向，或幅度太小，就不算。
-   4. 一次動作結束、手機穩定下來後才接受下一次，避免一跳算兩次。 */
+const SN={state:'center',d:null,g:[0,0,9.8],thr:3,ref:800,cal:false,calStart:0,last:0,on:false,live:false,wl:null,noEvT:null,err:''};
+try{const o=JSON.parse(localStorage.getItem('ark-sensor')||'null');if(o){if(Array.isArray(o.d)&&o.d.length===3)SN.d=o.d;if(o.thr)SN.thr=+o.thr||3}}catch(e){}
+const nrm=v=>Math.hypot(v[0],v[1],v[2]),dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+function snSave(){try{localStorage.setItem('ark-sensor',JSON.stringify({d:SN.d,thr:SN.thr}))}catch(e){}}
 function snMotion(e){const ag=e.accelerationIncludingGravity;if(!ag||ag.x==null)return;
  if(!SN.live){SN.live=true;clearTimeout(SN.noEvT);snRender();pushPresence()}
- let dt=+e.interval||16;dt=dt>1?dt/1000:dt;dt=Math.min(.1,Math.max(.005,dt));
- const A=[+ag.x||0,+ag.y||0,+ag.z||0],la=e.acceleration&&e.acceleration.x!=null?[+e.acceleration.x||0,+e.acceleration.y||0,+e.acceleration.z||0]:null;
- // 重力方向：有系統資料就直接用；沒有時只在手機靜止時慢慢更新，避免跳躍時被帶偏
- if(la){const gr=sub(A,la);SN.g=SN.g?SN.g.map((v,i)=>v*.5+gr[i]*.5):gr}
- else if(!SN.g)SN.g=A.slice();
- else if(SN.mode==='idle'&&Math.abs(nrm(A)-9.81)<1.2)SN.g=SN.g.map((v,i)=>v*.94+A[i]*.06);
- SN.gu=unit(SN.g);
- const lin=la||sub(A,SN.g),h=flat(lin,SN.gu),hm=nrm(h);
- const mi=$('#snMeter i');if(mi){const sv=SN.d?dot(h,SN.d):hm,w=Math.min(50,Math.abs(sv)/6*50);mi.style.width=w+'%';mi.style.left=sv>=0?'50%':(50-w)+'%'}
- if(SN.cool>0){SN.cool-=dt;return}
- SN.hs=SN.hs*.6+hm*.4;
- if(SN.mode==='idle'){if(SN.hs<START)return;SN.mode='act';SN.w={t:0,V:[0,0,0],P:[0,0,0],pm:0,q:0,am:0}}
- const w=SN.w;w.t+=dt;w.V=scl([w.V[0]+h[0]*dt,w.V[1]+h[1]*dt,w.V[2]+h[2]*dt],.995);
- const vm=nrm(w.V);if(vm>w.pm){w.pm=vm;w.P=w.V.slice()}
- const ax=SN.d&&!SN.cal?Math.abs(dot(h,SN.d)):hm;if(ax>w.am)w.am=ax;
- w.q=SN.hs<QUIET?w.q+dt:0;
- if(w.t>.9||(w.t>.25&&w.q>.1)){SN.mode='idle';
-  if(w.pm<.12)return; // 只是手機輕微晃動：不算一次動作，也不進入等待
-  SN.cool=.25;snEvent(flat(w.P,SN.gu),w.pm,w.am)}}
-function snEvent(P,pm,am){
- if(SN.cal){if(pm<.2)return;
-  if(SN.cal===1){SN.calR=P;SN.calA=am;SN.cal=2;snRender();return}
-  const R=SN.calR,L=P;clearTimeout(SN.calT);
-  if(dot(unit(R),unit(L))>-.3){SN.cal=1;SN.calR=null;SN.err='兩次跳的方向不一致，請重新再做一次（先往右，再往左跳回中間）。';snRender();snCalTimer();return}
-  SN.d=unit(flat(sub(R,L),SN.gu));SN.vCal=Math.max(.2,(Math.abs(dot(R,SN.d))+Math.abs(dot(L,SN.d)))/2);SN.aCal=Math.max(2,((SN.calA||am)+am)/2);
-  SN.cal=0;SN.err='';snSave();snSet('center',true);snRender();pushPresence();try{navigator.vibrate&&navigator.vibrate([80,60,80])}catch(e){}return}
- if(!SN.d)return;
- const side=dot(P,SN.d),fwd=dot(P,unit(cross(SN.gu,SN.d)));
- if(Math.abs(side)<vThr()||am<aThr()){SN.last='動作太小，沒有算';snInfo();return}
- if(Math.abs(side)<1.2*Math.abs(fwd)){SN.last='偏向前後移動，沒有算';snInfo();return}
- const dir=side>0?'right':'left';SN.last=dir==='right'?'往右跳':'往左跳';
- snSet(SN.state==='center'?dir:SN.state===dir?dir:'center');snInfo()}
-function snInfo(){const e=$('#snLast');if(e)e.textContent=SN.last?'上一次判斷：'+SN.last:''}
-function snCalTimer(){clearTimeout(SN.calT);SN.calT=setTimeout(()=>{if(SN.cal){SN.cal=0;SN.calR=null;SN.err='等太久沒有偵測到跳躍，請再試一次（跳大步一點）。';snRender()}},10000)}
+ const k=.92;SN.g=[SN.g[0]*k+ag.x*(1-k),SN.g[1]*k+ag.y*(1-k),SN.g[2]*k+ag.z*(1-k)];
+ const la=e.acceleration&&e.acceleration.x!=null?[e.acceleration.x,e.acceleration.y,e.acceleration.z]:[ag.x-SN.g[0],ag.y-SN.g[1],ag.z-SN.g[2]];
+ const gn=nrm(SN.g)||1,gu=SN.g.map(v=>v/gn),vd=dot(la,gu),h=[la[0]-vd*gu[0],la[1]-vd*gu[1],la[2]-vd*gu[2]],now=performance.now();
+ if(SN.cal){const m=nrm(h);if(now-SN.calStart>300&&m>SN.thr){SN.d=h.map(v=>v/m);SN.cal=false;SN.last=now;snSave();snSet('center',true);SN.err='';snRender();pushPresence()}
+  else if(now-SN.calStart>6000){SN.cal=false;SN.err='沒有偵測到明顯的移動，請再試一次（跳大步一點，或調高靈敏度）。';snRender()}return}
+ if(!SN.d)return;const sv=dot(h,SN.d),mi=$('#snMeter i');
+ if(mi){const w=Math.min(50,Math.abs(sv)/(SN.thr*2)*50);mi.style.width=w+'%';mi.style.left=sv>=0?'50%':(50-w)+'%'}
+ if(now-SN.last<SN.ref||Math.abs(sv)<SN.thr)return;SN.last=now;
+ const dir=sv>0?'right':'left';snSet(SN.state==='center'?dir:SN.state===dir?dir:'center')}
 function snSet(p,silent){p=['left','right','center'].includes(p)?p:'center';const ch=p!==SN.state;SN.state=p;pushPresence();
  const big=$('#snBig');big.className='snbig '+p;big.textContent={left:'左邊',center:'中間',right:'右邊'}[p];
  $$('.pbtns button').forEach(b=>b.classList.toggle('on',b.dataset.pp===p));
@@ -632,21 +597,19 @@ async function snStart(){SN.err='';
  clearTimeout(SN.noEvT);SN.noEvT=setTimeout(()=>{if(!SN.live){SN.err='讀不到這支手機的動作感應（可能是瀏覽器或網頁環境不支援）。請改用下方的「左／中／右」按鈕。';snRender()}},2500);
  try{navigator.wakeLock&&navigator.wakeLock.request('screen').then(w=>SN.wl=w,()=>{})}catch(e){}
  snRender();pushPresence()}
-function snStop(){if(SN.on){removeEventListener('devicemotion',snMotion);SN.on=false}SN.live=false;clearTimeout(SN.noEvT);try{SN.wl&&SN.wl.release()}catch(e){}SN.wl=null;SN.cal=0;clearTimeout(SN.calT);SN.mode='idle'}
+function snStop(){if(SN.on){removeEventListener('devicemotion',snMotion);SN.on=false}SN.live=false;clearTimeout(SN.noEvT);try{SN.wl&&SN.wl.release()}catch(e){}SN.wl=null;SN.cal=false}
 function snRender(){const B=$('#snBox');if(!B)return;B.textContent='';
  const add=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;B.appendChild(e);return e};
  if(SN.err)add('p','sninfo',SN.err).style.color='var(--yellow)';
  const row=()=>add('div','snrow'),btn=(r,t,f,c)=>{const b=document.createElement('button');b.textContent=t;if(c)b.className=c;b.onclick=f;r.appendChild(b);return b};
  $('#snMeter').style.display=SN.on&&SN.d&&SN.live?'':'none';
  if(!SN.on){add('p','sninfo','把手機放在孩子胸前口袋或臂套，就能用跳的來移動。');btn(row(),'啟動感應器',snStart,'go');return}
- if(SN.cal===1){add('p','sninfo','校準 1／2：請孩子站在中線上，往「右邊」跳一步！').style.color='#ffe066';btn(row(),'取消',()=>{SN.cal=0;clearTimeout(SN.calT);snRender()},'ghost');return}
- if(SN.cal===2){add('p','sninfo','校準 2／2：很好！現在往「左邊」跳回中線。').style.color='#ffe066';btn(row(),'取消',()=>{SN.cal=0;clearTimeout(SN.calT);snRender()},'ghost');return}
- if(!SN.d){add('p','sninfo','校準：手機固定好後，請孩子站在中線上。按下按鈕後，先往「右邊」跳一步，再往左跳回中線。');btn(row(),'開始校準',()=>{SN.cal=1;SN.calR=null;SN.err='';snCalTimer();snRender()},'go');return}
+ if(SN.cal){add('p','sninfo','請孩子站在中線上，現在往「右邊」跳一步！').style.color='#ffe066';return}
+ if(!SN.d){add('p','sninfo','校準：請孩子站在中線上，按下按鈕後往「右邊」跳一步。');btn(row(),'開始校準',()=>{SN.cal=true;SN.calStart=performance.now();SN.err='';snRender()},'go');return}
  add('p','sninfo',SN.live?'感應中：往左或往右跳，位置會自動更新。':'等待動作感應…');
- const la=add('p','sninfo','');la.id='snLast';snInfo();
- const lab=add('label','sninfo','靈敏度（太容易誤判就往左調，跳了沒反應就往右調）');const r=document.createElement('input');r.type='range';r.className='snrange';r.min='1';r.max='9';r.step='1';r.value=String(SN.sens);
- r.oninput=()=>{SN.sens=+r.value;snSave()};lab.appendChild(r);
- const rw=row();btn(rw,'重新校準',()=>{SN.cal=1;SN.calR=null;SN.err='';snCalTimer();snRender()},'ghost');btn(rw,'關閉感應器',()=>{snStop();snRender();pushPresence()},'ghost')}
+ const lab=add('label','sninfo','靈敏度');const r=document.createElement('input');r.type='range';r.className='snrange';r.min='1.5';r.max='6';r.step='0.5';r.value=String(7.5-SN.thr);
+ r.oninput=()=>{SN.thr=7.5-(+r.value);snSave()};lab.appendChild(r);
+ const rw=row();btn(rw,'重新校準',()=>{SN.d=null;snSave();snRender();pushPresence()},'ghost');btn(rw,'關閉感應器',()=>{snStop();snRender();pushPresence()},'ghost')}
 function phRender(){if(!ME)return;const me=$('#phMe');me.innerHTML=avatar(ME.av);const b=document.createElement('b');b.textContent=ME.nick;me.appendChild(b);
  $('#phScore').textContent=SCORE+' 分';
  const scr=screens().length>0;$('#phStat').textContent=RST==='off'?'多人連線未開啟':RST!=='on'?'連線中…':
